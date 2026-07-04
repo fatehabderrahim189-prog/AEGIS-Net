@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AEGIS-Net — Federated Security Operations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-deep:#0a0e13;
+    --bg-panel:#111820;
+    --bg-panel-raised:#161f29;
+    --grid-line:#1f2937;
+    --text-primary:#dbe4ec;
+    --text-muted:#64798d;
+    --text-dim:#3d4c5c;
+    --nominal:#34d399;
+    --warning:#f5a623;
+    --critical:#ef4444;
+    --signature:#4f9fff;
+    --font-ui:'IBM Plex Sans',sans-serif;
+    --font-mono:'IBM Plex Mono',monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    background:var(--bg-deep);
+    color:var(--text-primary);
+    font-family:var(--font-ui);
+    min-height:100vh;
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size:40px 40px;
+    background-attachment:fixed;
+  }
+  .scan-overlay{
+    position:fixed; inset:0; pointer-events:none; z-index:1;
+    background:linear-gradient(180deg, transparent 0%, rgba(79,159,255,0.03) 50%, transparent 100%);
+    background-size:100% 200px;
+    animation:scan 8s linear infinite;
+  }
+  @keyframes scan{0%{background-position:0 -200px;}100%{background-position:0 100vh;}}
+
+  header{
+    padding:22px 32px;
+    border-bottom:1px solid var(--grid-line);
+    display:flex; align-items:center; justify-content:space-between;
+    background:rgba(10,14,19,0.85);
+    position:sticky; top:0; z-index:10; backdrop-filter:blur(6px);
+  }
+  .brand{display:flex; align-items:center; gap:14px;}
+  .brand-mark{
+    width:34px;height:34px;border:1.5px solid var(--signature);
+    display:flex;align-items:center;justify-content:center;
+    font-family:var(--font-mono);font-weight:600;font-size:13px;color:var(--signature);
+    transform:rotate(45deg);
+  }
+  .brand-mark span{transform:rotate(-45deg);}
+  .brand h1{font-size:16px;letter-spacing:2px;font-weight:600;}
+  .brand p{font-size:10.5px;color:var(--text-muted);letter-spacing:1px;margin-top:2px;}
+  .clock{font-family:var(--font-mono);font-size:12px;color:var(--text-muted);text-align:right;}
+  #liveDot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--nominal);margin-right:6px;
+    box-shadow:0 0 8px var(--nominal); animation:pulse 2s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.35;}}
+
+  main{max-width:1180px;margin:0 auto;padding:32px;position:relative;z-index:2;}
+
+  #modeBanner{
+    display:none;
+    font-family:var(--font-mono);font-size:11.5px;color:var(--warning);
+    border:1px solid var(--warning); background:rgba(245,166,35,0.07);
+    padding:9px 14px; margin-bottom:22px; letter-spacing:0.5px;
+  }
+
+  .section-label{
+    font-family:var(--font-mono);font-size:11px;letter-spacing:2px;color:var(--text-muted);
+    text-transform:uppercase; margin-bottom:14px; display:flex; align-items:center; gap:10px;
+  }
+  .section-label::after{content:'';flex:1;height:1px;background:var(--grid-line);}
+
+  /* Topology strip — signature element */
+  .topology{
+    background:var(--bg-panel); border:1px solid var(--grid-line);
+    padding:28px; margin-bottom:32px; overflow-x:auto;
+  }
+  .topo-row{display:flex; align-items:center; gap:0; min-width:600px;}
+  .topo-node{display:flex; flex-direction:column; align-items:center; gap:10px; min-width:150px;}
+  .node-core{
+    width:52px;height:52px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    font-family:var(--font-mono);font-weight:600;font-size:13px;
+    border:2px solid var(--nominal); color:var(--nominal);
+    position:relative;
+  }
+  .node-core.warning{border-color:var(--warning);color:var(--warning);}
+  .node-core.critical{border-color:var(--critical);color:var(--critical);}
+  .node-core::before{
+    content:''; position:absolute; inset:-8px; border-radius:50%;
+    border:1px solid currentColor; opacity:0.3;
+    animation:ring 2.4s ease-out infinite;
+  }
+  @keyframes ring{0%{transform:scale(0.8);opacity:0.5;}100%{transform:scale(1.5);opacity:0;}}
+  .node-label{font-size:11.5px;font-weight:500;text-align:center;}
+  .node-sub{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);}
+  .topo-link{flex:1;height:1px;background:linear-gradient(90deg,var(--grid-line),var(--signature),var(--grid-line));min-width:40px;margin-top:-30px;}
+
+  /* Site cards */
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-bottom:36px;}
+  .card{
+    background:var(--bg-panel); border:1px solid var(--grid-line); padding:20px;
+    position:relative; transition:border-color 0.2s;
+  }
+  .card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--nominal);}
+  .card.warning::before{background:var(--warning);}
+  .card.critical::before{background:var(--critical);}
+  .card-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;}
+  .card-top h3{font-size:14px;font-weight:600;}
+  .status-pill{
+    font-family:var(--font-mono);font-size:9.5px;letter-spacing:1px;padding:3px 8px;
+    border:1px solid var(--nominal); color:var(--nominal); text-transform:uppercase;
+  }
+  .status-pill.warning{border-color:var(--warning);color:var(--warning);}
+  .status-pill.critical{border-color:var(--critical);color:var(--critical);}
+  .metric-row{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--grid-line);font-family:var(--font-mono);font-size:12px;}
+  .metric-row span:first-child{color:var(--text-muted);}
+
+  /* Alerts / human approval gate */
+  .alert-item{
+    background:var(--bg-panel-raised); border:1px solid var(--warning);
+    padding:16px 18px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; gap:16px;
+  }
+  .alert-text p:first-child{font-size:13px;font-weight:600;color:var(--warning);margin-bottom:4px;}
+  .alert-text p:last-child{font-size:12px;color:var(--text-muted);font-family:var(--font-mono);}
+  .alert-actions{display:flex;gap:8px;flex-shrink:0;}
+  button{
+    font-family:var(--font-mono);font-size:11px;letter-spacing:1px;padding:8px 16px;
+    border:1px solid var(--grid-line); background:transparent; color:var(--text-primary);
+    cursor:pointer; transition:all 0.15s; text-transform:uppercase;
+  }
+  button.approve{border-color:var(--nominal);color:var(--nominal);}
+  button.approve:hover{background:var(--nominal);color:var(--bg-deep);}
+  button.reject{border-color:var(--critical);color:var(--critical);}
+  button.reject:hover{background:var(--critical);color:var(--bg-deep);}
+  .empty-state{font-family:var(--font-mono);font-size:12px;color:var(--text-dim);padding:20px 0;}
+
+  footer{
+    text-align:center; padding:24px; font-family:var(--font-mono); font-size:10.5px;
+    color:var(--text-dim); border-top:1px solid var(--grid-line); margin-top:20px;
+  }
+</style>
+</head>
+<body>
+<div class="scan-overlay"></div>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark"><span>AN</span></div>
+    <div>
+      <h1>AEGIS&#8209;NET</h1>
+      <p>FEDERATED SECURITY &middot; HUMAN&#8209;GATED RESPONSE</p>
+    </div>
+  </div>
+  <div class="clock"><span id="liveDot"></span><span id="clockText">--:--:--</span></div>
+</header>
+
+<main>
+  <div id="modeBanner">⚠ DEMO MODE — backend not reachable at localhost:8000. Showing simulated data. Run the FastAPI backend to see live telemetry.</div>
+
+  <div class="section-label">Site Topology — Coordination Layer</div>
+  <div class="topology">
+    <div class="topo-row" id="topoRow"></div>
+  </div>
+
+  <div class="section-label">Monitored Sites — Shareable Patterns Only</div>
+  <div class="grid" id="siteGrid"></div>
+
+  <div class="section-label">Human Approval Gate — Pending Actions</div>
+  <div id="alertList"></div>
+
+  <footer>AEGIS&#8209;NET v0.1 &middot; Local learning, shared patterns, human&#8209;confirmed action &middot; Prototype by Fateh</footer>
+</main>
+
+<script>
+const API = "http://localhost:8000";
+let usingMock = false;
+
+function mockData(){
+  return {
+    sites: [
+      {site_id:"Site-Algiers-01", anomaly_rate:0.04, mean_anomaly_score:0.18, n_samples_seen:1500, status:"nominal"},
+      {site_id:"Site-Riyadh-01", anomaly_rate:0.06, mean_anomaly_score:0.15, n_samples_seen:1500, status:"nominal"},
+      {site_id:"Site-Xian-01", anomaly_rate:0.22, mean_anomaly_score:-0.04, n_samples_seen:1500, status:"high_risk"},
+    ],
+    alerts: [
+      {alert_id:"demo01", site_id:"Site-Xian-01", anomaly_rate:0.22,
+       recommendation:"Isolate affected network segment at Site-Xian-01.", status:"pending"}
+    ]
+  };
+}
+
+function riskClass(status){
+  if(status === "high_risk") return "critical";
+  return "nominal";
+}
+
+function renderTopology(sites){
+  const row = document.getElementById('topoRow');
+  row.innerHTML = '';
+  sites.forEach((s, i) => {
+    const cls = riskClass(s.status);
+    const node = document.createElement('div');
+    node.className = 'topo-node';
+    node.innerHTML = `
+      <div class="node-core ${cls}">${(s.anomaly_rate*100).toFixed(0)}%</div>
+      <div class="node-label">${s.site_id}</div>
+      <div class="node-sub">${s.status.toUpperCase()}</div>`;
+    row.appendChild(node);
+    if(i < sites.length - 1){
+      const link = document.createElement('div');
+      link.className = 'topo-link';
+      row.appendChild(link);
+    }
+  });
+}
+
+function renderSites(sites){
+  const grid = document.getElementById('siteGrid');
+  grid.innerHTML = '';
+  sites.forEach(s => {
+    const cls = riskClass(s.status);
+    const card = document.createElement('div');
+    card.className = `card ${cls}`;
+    card.innerHTML = `
+      <div class="card-top">
+        <h3>${s.site_id}</h3>
+        <span class="status-pill ${cls}">${s.status.replace('_',' ')}</span>
+      </div>
+      <div class="metric-row"><span>Anomaly rate</span><span>${(s.anomaly_rate*100).toFixed(1)}%</span></div>
+      <div class="metric-row"><span>Mean anomaly score</span><span>${s.mean_anomaly_score}</span></div>
+      <div class="metric-row"><span>Samples observed</span><span>${s.n_samples_seen.toLocaleString()}</span></div>
+      <div class="metric-row"><span>Data shared centrally</span><span>Pattern only</span></div>`;
+    grid.appendChild(card);
+  });
+}
+
+function renderAlerts(alerts){
+  const list = document.getElementById('alertList');
+  list.innerHTML = '';
+  const pending = alerts.filter(a => a.status === 'pending');
+  if(pending.length === 0){
+    list.innerHTML = '<div class="empty-state">// No actions awaiting confirmation. All sites nominal.</div>';
+    return;
+  }
+  pending.forEach(a => {
+    const item = document.createElement('div');
+    item.className = 'alert-item';
+    item.innerHTML = `
+      <div class="alert-text">
+        <p>${a.site_id} — anomaly rate ${(a.anomaly_rate*100).toFixed(1)}%</p>
+        <p>${a.recommendation}</p>
+      </div>
+      <div class="alert-actions">
+        <button class="approve" onclick="decide('${a.alert_id}','approve')">Confirm</button>
+        <button class="reject" onclick="decide('${a.alert_id}','reject')">Dismiss</button>
+      </div>`;
+    list.appendChild(item);
+  });
+}
+
+async function decide(alertId, action){
+  if(usingMock){
+    alert(`Demo mode: would ${action} alert ${alertId} once connected to the live backend.`);
+    return;
+  }
+  try{
+    await fetch(`${API}/alerts/${alertId}/${action}`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({decided_by:'operator'})
+    });
+    loadData();
+  }catch(e){ console.error(e); }
+}
+
+async function loadData(){
+  try{
+    const [sitesRes, alertsRes] = await Promise.all([
+      fetch(`${API}/sites`), fetch(`${API}/alerts?status=pending`)
+    ]);
+    if(!sitesRes.ok || !alertsRes.ok) throw new Error('backend error');
+    const sitesData = await sitesRes.json();
+    const alertsData = await alertsRes.json();
+    usingMock = false;
+    document.getElementById('modeBanner').style.display = 'none';
+    renderTopology(sitesData.sites);
+    renderSites(sitesData.sites);
+    renderAlerts(alertsData.alerts);
+  }catch(e){
+    usingMock = true;
+    document.getElementById('modeBanner').style.display = 'block';
+    const mock = mockData();
+    renderTopology(mock.sites);
+    renderSites(mock.sites);
+    renderAlerts(mock.alerts);
+  }
+}
+
+function tickClock(){
+  document.getElementById('clockText').textContent = new Date().toUTCString().split(' ')[4] + ' UTC';
+}
+setInterval(tickClock, 1000); tickClock();
+
+loadData();
+setInterval(loadData, 8000);
+</script>
+</body>
+</html>
